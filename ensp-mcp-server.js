@@ -12,9 +12,36 @@ const __dirname = dirname(__filename);
 const TEMPLATES_DIR = join(__dirname, 'templates');
 const EXPORT_DIR = join(__dirname, 'exports');
 const sessions = {}, sessionInfo = {};
-const lock = new (class { #l = false; async a() { while (this.#l) await new Promise(r => setTimeout(r, 5)); this.#l = true; } r() { this.#l = false; } })();
+const deviceLocks = new Map();
+
+async function withDeviceLock(port, task) {
+  const previous = deviceLocks.get(port) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  deviceLocks.set(port, current);
+  await previous;
+  try { return await task(); }
+  finally {
+    release();
+    if (deviceLocks.get(port) === current) deviceLocks.delete(port);
+  }
+}
+
+async function mapWithConcurrency(items, limit, task) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await task(items[index]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 const USER = process.env.ENSP_USERNAME || '', PASS = process.env.ENSP_PASSWORD || '';
-const TIMEOUT = 12000, SCAN_TIMEOUT = 3000, POLL = 80;
+const TIMEOUT = 12000, SCAN_TIMEOUT = 3000;
 
 // ───── Error Registry ─────
 const ERR_FATAL = /(?:Unrecognized command|Incomplete command|Too many parameters|does not exist|is invalid)/i;
@@ -76,7 +103,8 @@ class Telnet {
         resolved = true;
         this._waiting = false;
         this._onData = null;
-        if (this._timer) clearInterval(this._timer);
+        if (this._timer) clearTimeout(this._timer);
+        this._timer = null;
         err ? rej(val) : res(val);
       };
       const check = () => {
@@ -90,13 +118,16 @@ class Telnet {
         if (this.promptRe.test(this.buf)) return done(this._flush(), false);
       };
       this._onData = check;
-      this._timer = setInterval(check, POLL);
+      this._timer = setTimeout(() => done(new Error('读取超时'), true), timeout);
       check();
     });
   }
   _flush() { const o = this.buf; this.buf = ''; return o.trim(); }
   close() {
-    if (this._timer) clearInterval(this._timer);
+    if (this._timer) clearTimeout(this._timer);
+    this._timer = null;
+    this._waiting = false;
+    this._onData = null;
     this.sock.destroy();
   }
 }
@@ -147,26 +178,23 @@ async function recoverPrompt(t, port) {
 }
 
 async function safeExec(port, cb) {
-  await lock.a();
-  const t = sessions[port];
-  if (!t) { lock.r(); return { content: [{ type: 'text', text: '设备未连接，请先调用 connect_device' }], isError: true }; }
-  try { return await cb(t); }
-  catch (e) {
-    const msg = e.message || '';
-    // 总是先尝试恢复连接 —— 永不主动断开
-    try {
-      const ok = await recoverPrompt(t, port);
-      if (ok) {
-        return { content: [{ type: 'text', text: `⚠️ 操作异常: ${msg}，已自动恢复连接。当前提示符: ${sessionInfo[port]?.prompt || '?'}` }], isError: true };
-      }
-    } catch (recoverErr) { /* 恢复失败，只能断开 */ }
-    // 恢复失败，只能断开
-    delete sessions[port]; delete sessionInfo[port]; t.close();
-    return { content: [{ type: 'text', text: `设备 ${port} 连接异常且无法自动恢复: ${msg}，请重新连接。` }], isError: true };
-  }
-  finally { lock.r(); }
+  return withDeviceLock(port, async () => {
+    const t = sessions[port];
+    if (!t) return { content: [{ type: 'text', text: '设备未连接，请先调用 connect_device' }], isError: true };
+    try { return await cb(t); }
+    catch (e) {
+      const msg = e.message || '';
+      try {
+        const ok = await recoverPrompt(t, port);
+        if (ok) {
+          return { content: [{ type: 'text', text: `⚠️ 操作异常: ${msg}，已自动恢复连接。当前提示符: ${sessionInfo[port]?.prompt || '?'}` }], isError: true };
+        }
+      } catch (recoverErr) { /* 恢复失败，只能断开 */ }
+      delete sessions[port]; delete sessionInfo[port]; t.close();
+      return { content: [{ type: 'text', text: `设备 ${port} 连接异常且无法自动恢复: ${msg}，请重新连接。` }], isError: true };
+    }
+  });
 }
-
 async function login(t) {
   await new Promise(r => setTimeout(r, 500));
   let d = '';
@@ -546,29 +574,30 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
   switch (name) {
     case 'discover_devices': {
       const [s, e] = (args.port_range || '2000-2100').split('-').map(Number);
-      const devs = [];
-      for (let p = s; p <= e; p++) {
+      const ports = Array.from({ length: e - s + 1 }, (_, i) => s + i);
+      const found = await mapWithConcurrency(ports, 10, async p => {
         const t = new Telnet(p);
         try {
           await t.connect(); await t.write(''); await new Promise(r => setTimeout(r, 500));
           const out = await t.read(SCAN_TIMEOUT); const m = out.match(/[<\[].+?[>\]]/);
           const host = m ? m[0].replace(/[<\[>\] ]/g, '') : 'Unknown';
-          devs.push({ port: p, hostname: host, raw_prompt: m ? m[0] : '', type: host.toUpperCase().startsWith('R') ? 'router' : 'switch' });
-        } catch { /* port not responding */ }
+          return { port: p, hostname: host, raw_prompt: m ? m[0] : '', type: host.toUpperCase().startsWith('R') ? 'router' : 'switch' };
+        } catch { return null; }
         finally { t.close(); }
-      }
+      });
+      const devs = found.filter(Boolean);
       return { content: [{ type: 'text', text: JSON.stringify(devs, null, 2) }] };
     }
     case 'connect_device': {
-      const p = args.port; await lock.a();
-      try {
-        if (sessions[p]) return { content: [{ type: 'text', text: `设备 ${p} 已连接，提示符: ${sessionInfo[p].prompt}` }] };
-        const t = new Telnet(p); await t.connect();
-        const pr = await login(t);
-        sessions[p] = t; sessionInfo[p] = { prompt: pr };
-        return { content: [{ type: 'text', text: `成功连接到设备 :${p}，提示符: ${pr}` }] };
-      } catch (e) { return { content: [{ type: 'text', text: `连接失败: ${e.message}` }], isError: true }; }
-      finally { lock.r(); }
+      const p = args.port; return withDeviceLock(p, async () => {
+        try {
+          if (sessions[p]) return { content: [{ type: 'text', text: `设备 ${p} 已连接，提示符: ${sessionInfo[p].prompt}` }] };
+          const t = new Telnet(p); await t.connect();
+          const pr = await login(t);
+          sessions[p] = t; sessionInfo[p] = { prompt: pr };
+          return { content: [{ type: 'text', text: `成功连接到设备 :${p}，提示符: ${pr}` }] };
+        } catch (e) { return { content: [{ type: 'text', text: `连接失败: ${e.message}` }], isError: true }; }
+      });
     }
     case 'send_command': return safeExec(args.port, async t => {
       await t.write(args.command); await new Promise(r => setTimeout(r, 300));
@@ -592,18 +621,16 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       return { content: [{ type: 'text', text: full || '配置完成' }] };
     });
     case 'disconnect_device': {
-      const p = args.port; await lock.a();
-      try {
+      const p = args.port; return withDeviceLock(p, async () => {
         if (sessions[p]) { sessions[p].close(); delete sessions[p]; delete sessionInfo[p]; return { content: [{ type: 'text', text: `已断开设备 ${p}` }] }; }
         return { content: [{ type: 'text', text: `设备 ${p} 未连接` }] };
-      } finally { lock.r(); }
+      });
     }
     case 'list_connected_devices': {
-      await lock.a();
-      try {
+      return withDeviceLock('__list__', async () => {
         const inf = Object.keys(sessions).map(p => `端口 ${p}: ${sessionInfo[p]?.prompt || '?'} (connected)`);
         return { content: [{ type: 'text', text: inf.length ? inf.join('\n') : '没有连接设备' }] };
-      } finally { lock.r(); }
+      });
     }
     case 'configure_ac_network':
       return fromTemplate(args.port, 'ac_network', {
