@@ -11,7 +11,8 @@
 
 - 原评估报告的 **28 项问题全部处理**：27 项已修复，1 项（许可证选型）保留为作者决策。
 - 修复过程中**新发现 2 个此前被掩盖的缺陷**，均已修复。其中一项影响 **21 个模板**（超过模板总数的一半）。
-- 新增自动化测试 **88 项断言**（`tests/render.test.mjs` 61 项 + `tests/mcp.test.mjs` 27 项），全部通过。
+- 新增自动化测试 **118 项断言**（`tests/render.test.mjs` 61 项 + `tests/device-utils.test.mjs` 30 项
+  + `tests/mcp.test.mjs` 27 项），全部通过。
 - 关键修复后的行为变化：原先"渲染为空却报告配置完成"、"单行嵌套模板语法被下发到设备"、"缺参数时下发残缺命令"这三类静默错误，现在都会**明确报错并中止下发**。
 
 ---
@@ -149,6 +150,7 @@ snmp-agent target-host trap address udp-domain {{trap_target}} udp-port {{trap_p
 | 脚本 | 断言数 | 覆盖范围 |
 |---|---|---|
 | `tests/render.test.mjs` | 61 | 渲染器行为、参数校验、37 个模板的结构体检 |
+| `tests/device-utils.test.mjs` | 30 | `cidrToIpMask` / `ipToOption43Hex` / `parseApState` / `isApOnline`，用例取自真机输出 |
 | `tests/mcp.test.mjs` | 27 | 启动真实服务，经 stdio JSON-RPC 调用各工具 |
 
 运行方式：
@@ -173,19 +175,23 @@ npm test
 ### 5.3 验证结果
 
 ```
-tests/render.test.mjs   61 通过, 0 失败
-tests/mcp.test.mjs      27 通过, 0 失败
-服务启动 stderr         [模板加载] 成功加载 37 个模板
-模板结构体检            37 个模板, 0 个结构异常
-文件编码                45 个文件全部为合法 UTF-8
+tests/render.test.mjs        61 通过, 0 失败
+tests/device-utils.test.mjs  30 通过, 0 失败
+tests/mcp.test.mjs           27 通过, 0 失败
+合计                         118 通过, 0 失败
+服务启动 stderr              [模板加载] 成功加载 37 个模板
+模板结构体检                 37 个模板, 0 个结构异常
+文件编码                     53 个已跟踪文件全部为合法 UTF-8
+文件行尾                     53 个已跟踪文件全部为 LF，无 CRLF 残留
 ```
 
 ### 5.4 尚未验证的部分
 
 以下需要真实 eNSP 环境，本次无法覆盖，建议联调时重点确认：
 
-1. **`display ap all` 的实际输出格式** —— `parseApState` 按"行首为 AP ID"定位状态词，
-   需在真实 AC6005 上确认列结构。若设备把状态显示为 `nor`，该函数已按前缀匹配兼容。
+1. ~~**`display ap all` 的实际输出格式**~~ —— **已用真机输出补测**。样本取自
+   AC6005 V200R007C10SPC300 的 `display ap all`，收录于 `tests/device-utils.test.mjs`；
+   `parseApState` 改为按 ID 列定位，并兼容 `nor` / `normal` / `idle` 等状态词。
 2. **`save` / `reboot` 的交互序列** —— 已改为状态机式应答，但不同 VRP 版本的提示文本可能不同，
    需在真机上确认能正常走完。
 3. **`configure_ac_wlan` 的 basic 分支** —— 已验证能渲染出命令，但未在真实 AC 上下发。
@@ -206,6 +212,7 @@ tests/mcp.test.mjs      27 通过, 0 失败
 | `.gitignore` | 增加 `logs/` |
 | `.gitattributes` | **新增**，统一 LF 行尾 |
 | `tests/render.test.mjs` | **新增**，61 项断言 |
+| `tests/device-utils.test.mjs` | **新增**，30 项断言（用例取自 AC6005 / S5700 / AR2220 / AP2050DN 真机输出） |
 | `tests/mcp.test.mjs` | **新增**，27 项断言 |
 | `docs/fix-report-2026-09-16.md` | **新增**，本文件 |
 | `docs/code-review-2026-09-16.md` | **新增**，评估报告 |
@@ -237,13 +244,20 @@ tests/mcp.test.mjs      27 通过, 0 失败
 
 ## 八、回退方法
 
+> **修订（2026-09-16）**：本报告完成后，全部修复已提交为 `52bea8f`。
+> 因此原文的"方式一 `git checkout --`"**已不再指向修复前状态**——它现在只会回到
+> `52bea8f`（即修复后）。请改用下面的方式。
+
 如需回到修复前的状态：
 
 ```bash
-# 方式一：从 git 恢复（仅涉及已跟踪文件）
-git checkout -- ensp-mcp-server.js README.md package.json templates/ .gitignore
+# 方式一：回滚提交（保留历史，推荐）
+git revert 52bea8f
 
-# 方式二：从完整备份恢复（含所有文件）
+# 方式二：丢弃提交（改写本地历史，仅在未推送时可用）
+git reset --hard d65f601
+
+# 方式三：从完整备份恢复（含所有文件，与 git 历史无关）
 cp -r .workbuddy-ai/backup-20260916-1845/* .
 ```
 

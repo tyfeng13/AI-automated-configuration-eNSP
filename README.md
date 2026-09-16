@@ -119,10 +119,13 @@ MCP 服务，让 AI 通过 Telnet 直接操作华为 eNSP 模拟器中的网络�
 ensp-mcp-server.js       MCP 服务主程序（16 个工具 + 模板引擎）
 package.json             依赖与 ESM 声明
 templates/               37 个配置模板 + _index.md 大纲
+tests/                   回归测试（118 项断言，运行 npm test）
 docs/debug-standard.md   排错标准检查清单（含真实踩坑案例）
+docs/code-review-*.md    代码评估报告
+docs/fix-report-*.md     修复报告
 usg6000v_reference.md    USG6000V 防火墙命令参考（15 章）
-exports/                 配置导出与备份目录
-logs/                    操作审计日志（运行时自动创建）
+exports/                 配置导出与备份目录（已 gitignore；内容可能含设备凭据，勿入库）
+logs/                    操作审计日志（运行时自动创建，已 gitignore）
 ensp_run_tmp.mjs         批处理驱动脚本：按 plan.json 顺序调用工具并输出 JSON
 ```
 
