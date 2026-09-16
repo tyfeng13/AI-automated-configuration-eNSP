@@ -1,0 +1,6 @@
+# 统一使用 LF 行尾，避免 Windows 下 git 的 autocrlf 反复改写行尾
+* text=auto
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.json text eol=lf
+*.md   text eol=lf

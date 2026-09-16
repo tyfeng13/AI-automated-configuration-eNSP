@@ -68,7 +68,6 @@
 | [fw_basic.md](fw_basic.md) | USG 系统基础（时区/DNS/NTP/Web/日志） |
 | [ac_wlan.md](ac_wlan.md) | AC 无线业务（SSID/安全/VAP/负载均衡/限速/WMM） |
 | [ac_ap.md](ac_ap.md) | AC AP 管理（AP 添加/射频/信道/调优/频谱） |
-| [ac_ap.md](ac_ap.md) | AC AP 管理（AP 添加/射频/信道/调优/频谱） |
 | [ar_qos.md](ar_qos.md) | AR QoS（流分类/行为/策略/CAR/GTS/队列） |
 | [switch_dhcp_relay.md](switch_dhcp_relay.md) | 接口 DHCP / DHCP 中继（VLANIF 分配地址） |
 | [switch_mirror.md](switch_mirror.md) | 端口镜像（抓包排障） |

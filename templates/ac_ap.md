@@ -94,7 +94,13 @@ wlan
 wlan
  ap-id {{ap_id}}
  radio {{radio_id}}
-{{#if channel}}{{#eq channel "auto"}}  calibrate auto-channel-select{{else}}  channel {{channel}}{{/eq}}{{/if}}
+{{#if channel}}
+{{#eq channel "auto"}}
+  calibrate auto-channel-select
+{{else}}
+  channel {{channel}}
+{{/eq}}
+{{/if}}
 {{#if power}}  power {{power}}{{/if}}
 {{#if coverage_distance}}  coverage distance {{coverage_distance}}{{/if}}
  quit

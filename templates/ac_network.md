@@ -1,12 +1,11 @@
--- Active: 1778849695524@@127.0.0.1@3306
 ---
 type: ac_network
 description: AC6005 基础网络配置 — VLAN、VLANIF、DHCP、CAPWAP 源接口（基于 VRP 官方 CLI）
 parameters:
   mgmt_vlan: { type: number, required: true, default: 100, description: "AP 管理 VLAN ID" }
-  mgmt_ip: { type: string, required: true, description: "管理 VLANIF 地址和掩码，如 10.23.100.1 255.255.255.0" }
+  mgmt_ip: { type: string, required: true, default: "10.23.100.1/24", description: "管理 VLANIF 地址，CIDR 格式，如 10.23.100.1/24" }
   service_vlan: { type: number, required: true, default: 101, description: "无线业务 VLAN ID" }
-  service_ip: { type: string, required: true, description: "业务 VLANIF 地址和掩码，如 10.23.101.1 255.255.255.0" }
+  service_ip: { type: string, required: true, default: "10.23.101.1/24", description: "业务 VLANIF 地址，CIDR 格式，如 10.23.101.1/24" }
   uplink_interface: { type: string, required: true, default: "GigabitEthernet0/0/1", description: "上行接口名" }
   option43: { type: string, required: false, description: "Option 43 十六进制值（auto-computed from mgmt_ip）" }
 ---
@@ -28,7 +27,7 @@ interface {{uplink_interface}}
 interface Vlanif {{mgmt_vlan}}
  ip address {{mgmt_ip}}
  dhcp select interface
-{{#if option43}} dhcp server option 43 hex {{option43}}{{/if}}
+{{#if option43}} dhcp server option 43 sub-option 1 hex {{option43}}{{/if}}
  quit
 
 # 业务 VLANIF — 无线用户网关，DHCP 为用户分配地址

@@ -1,5 +1,15 @@
 {
+  "name": "ensp-mcp",
+  "version": "8.5.0",
+  "description": "MCP 服务：让 AI 通过 Telnet 操作华为 eNSP 模拟器中的网络设备",
   "type": "module",
+  "main": "ensp-mcp-server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node tests/render.test.mjs && node tests/device-utils.test.mjs && node tests/mcp.test.mjs"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0"
   }
